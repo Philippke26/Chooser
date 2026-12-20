@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Glücksrad</title>
+<meta name="claude:search" content="Glücksrad zum Auslosen: Man gibt beliebig viele Namen ein, danach dreht sich ein buntes Rad und wählt zufällig einen Namen aus. Läuft auf dem Handy wie eine App, ähnlich einem Namensrad oder Zufallsgenerator.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Glücksrad">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="theme-color" content="#eef3f8">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#eef3f8; --surface:#ffffff; --ink:#14213d; --muted:#5b6b86; --line:#cfd9e6;
+  --accent:#e4572e; --accent-ink:#ffffff;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#101a2e; --surface:#192744; --ink:#eef3fb; --muted:#9fb0cc; --line:#2c3d60;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101a2e; --surface:#192744; --ink:#eef3fb; --muted:#9fb0cc; --line:#2c3d60;
+  color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+main{max-width:480px;margin:0 auto;padding:20px 18px 28px;min-height:100%;display:flex;flex-direction:column}
+h1{font-size:2rem;font-weight:800;letter-spacing:-.02em;margin:8px 0 4px}
+p.lead{margin:0 0 20px;color:var(--muted);font-size:1rem;line-height:1.45}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;font:inherit;font-size:1.05rem;padding:14px 14px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid #1d4e89;outline-offset:2px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;cursor:pointer;padding:14px 18px}
+.add{background:var(--ink);color:var(--bg)}
+.primary{background:var(--accent);color:var(--accent-ink);font-size:1.15rem;padding:16px;width:100%}
+.primary:disabled{opacity:.4;cursor:not-allowed}
+.ghost{background:transparent;color:var(--ink);border:2px solid var(--line)}
+ul{list-style:none;padding:0;margin:18px 0;display:flex;flex-wrap:wrap;gap:8px}
+li{display:flex;align-items:center;gap:6px;background:var(--surface);border:2px solid var(--line);border-radius:999px;padding:6px 6px 6px 14px;font-weight:500}
+li button{background:var(--line);color:var(--ink);border-radius:50%;width:26px;height:26px;padding:0;line-height:1;font-size:1rem}
+.empty{color:var(--muted);margin:18px 0}
+.count{color:var(--muted);font-size:.95rem;margin:0 0 12px}
+.spacer{flex:1}
+#wheelView{display:none;text-align:center}
+.stage{position:relative;width:100%;max-width:400px;margin:8px auto 18px;aspect-ratio:1}
+canvas{width:100%;height:100%;display:block}
+.pointer{position:absolute;left:50%;top:-6px;width:0;height:0;transform:translateX(-50%);
+  border-left:14px solid transparent;border-right:14px solid transparent;border-top:30px solid var(--ink);z-index:2;filter:drop-shadow(0 2px 0 var(--bg))}
+.result{min-height:5.5rem;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:14px}
+.result small{color:var(--muted);font-size:.95rem}
+.result strong{font-size:2.2rem;font-weight:800;letter-spacing:-.02em;word-break:break-word;line-height:1.1}
+.actions{display:flex;gap:8px;margin-top:10px}
+.actions .ghost{flex:1}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+  <section id="setupView">
+    <h1>Glücksrad</h1>
+    <p class="lead">Gib Namen ein, so viele du willst. Danach dreht das Rad und wählt einen aus.</p>
+    <div class="row">
+      <input id="nameInput" type="text" placeholder="Name eingeben" enterkeyhint="done" autocomplete="off" autocapitalize="words" aria-label="Name eingeben">
+      <button class="add" id="addBtn" type="button">Hinzufügen</button>
+    </div>
+    <ul id="list" aria-label="Eingegebene Namen"></ul>
+    <p class="empty" id="empty">Noch keine Namen. Mit Komma getrennt kannst du mehrere auf einmal einfügen.</p>
+    <div class="spacer"></div>
+    <p class="count" id="count"></p>
+    <button class="primary" id="goBtn" type="button" disabled>Rad erstellen</button>
+  </section>
+
+  <section id="wheelView">
+    <div class="stage">
+      <div class="pointer" aria-hidden="true"></div>
+      <canvas id="wheel" role="img" aria-label="Glücksrad mit den eingegebenen Namen"></canvas>
+    </div>
+    <div class="result" id="result" aria-live="polite"><small>Tippe auf Drehen.</small></div>
+    <button class="primary" id="spinBtn" type="button">Drehen</button>
+    <div class="actions">
+      <button class="ghost" id="removeBtn" type="button" disabled>Gewinner entfernen</button>
+      <button class="ghost" id="backBtn" type="button">Namen ändern</button>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  var COLORS=["#1d4e89","#f2b705","#e4572e","#17a398","#7a4eab","#6baa3c","#d6336c","#3b8ed0"];
+  var DARK_TEXT={"#f2b705":1,"#6baa3c":1};
+  var names=[], rot=0, spinning=false, winnerIdx=-1;
+  var $=function(id){return document.getElementById(id)};
+  var input=$("nameInput"), list=$("list"), empty=$("empty"), goBtn=$("goBtn"), count=$("count");
+  var canvas=$("wheel"), ctx=canvas.getContext("2d");
+
+  try{var saved=JSON.parse(localStorage.getItem("gluecksrad-names")||"[]"); if(Array.isArray(saved)) names=saved.filter(function(n){return typeof n==="string"&&n.trim()})}catch(e){}
+  function persist(){try{localStorage.setItem("gluecksrad-names",JSON.stringify(names))}catch(e){}}
+
+  function renderList(){
+    list.innerHTML="";
+    names.forEach(function(n,i){
+      var li=document.createElement("li");
+      var s=document.createElement("span"); s.textContent=n;
+      var b=document.createElement("button"); b.type="button"; b.textContent="×"; b.setAttribute("aria-label",n+" entfernen");
+      b.onclick=function(){names.splice(i,1);persist();renderList()};
+      li.appendChild(s); li.appendChild(b); list.appendChild(li);
+    });
+    empty.style.display=names.length?"none":"block";
+    goBtn.disabled=names.length<2;
+    count.textContent=names.length===0?"":names.length===1?"1 Name. Mindestens 2 nötig.":names.length+" Namen";
+  }
+  function addNames(){
+    var parts=input.value.split(/[,;\n]/).map(function(x){return x.trim()}).filter(Boolean);
+    if(!parts.length){input.focus();return}
+    parts.forEach(function(p){names.push(p.slice(0,40))});
+    input.value=""; persist(); renderList(); input.focus();
+  }
+  $("addBtn").onclick=addNames;
+  input.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();addNames()}});
+
+  function show(view){
+    $("setupView").style.display=view==="setup"?"flex":"none";
+    $("setupView").style.flexDirection="column";
+    $("setupView").style.flex="1";
+    $("wheelView").style.display=view==="wheel"?"block":"none";
+  }
+
+  function mod(a,b){return((a%b)+b)%b}
+  function draw(){
+    var size=canvas.clientWidth, dpr=window.devicePixelRatio||1;
+    if(canvas.width!==Math.round(size*dpr)){canvas.width=canvas.height=Math.round(size*dpr)}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,size,size);
+    var c=size/2, r=c-6, n=names.length, seg=2*Math.PI/n;
+    for(var i=0;i<n;i++){
+      var a0=rot+i*seg, col=COLORS[i%COLORS.length];
+      if(n>1&&i===n-1&&n%COLORS.length===1) col=COLORS[3];
+      ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,r,a0,a0+seg);ctx.closePath();
+      ctx.fillStyle=col;ctx.fill();
+      ctx.lineWidth=2;ctx.strokeStyle="rgba(255,255,255,.85)";ctx.stroke();
+      ctx.save();ctx.translate(c,c);ctx.rotate(a0+seg/2);
+      ctx.fillStyle=DARK_TEXT[col]?"#14213d":"#ffffff";
+      var fs=Math.max(11,Math.min(22,size*0.06,(r*seg)*0.45));
+      ctx.font="700 "+fs+"px "+getComputedStyle(document.body).fontFamily;
+      ctx.textAlign="right";ctx.textBaseline="middle";
+      var t=names[i], maxW=r*0.68;
+      while(ctx.measureText(t).width>maxW&&t.length>2){t=t.slice(0,-1)}
+      if(t!==names[i])t=t.trim()+"…";
+      ctx.fillText(t,r-14,0);
+      ctx.restore();
+    }
+    ctx.beginPath();ctx.arc(c,c,size*0.06,0,2*Math.PI);
+    ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue("--ink").trim()||"#14213d";ctx.fill();
+  }
+  function indexAtPointer(){
+    var seg=2*Math.PI/names.length;
+    return Math.floor(mod(-Math.PI/2-rot,2*Math.PI)/seg)%names.length;
+  }
+
+  function spin(){
+    if(spinning||names.length<2)return;
+    spinning=true; winnerIdx=-1;
+    $("spinBtn").disabled=true;$("removeBtn").disabled=true;$("backBtn").disabled=true;
+    $("result").innerHTML="<small>Das Rad dreht sich …</small>";
+    var start=rot, extra=2*Math.PI*(5+Math.random()*3)+Math.random()*2*Math.PI;
+    var dur=4800, t0=null;
+    var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if(reduce)dur=600;
+    function ease(t){return 1-Math.pow(1-t,4)}
+    function step(ts){
+      if(t0===null)t0=ts;
+      var p=Math.min(1,(ts-t0)/dur);
+      rot=start+extra*ease(p); draw();
+      if(p<1){requestAnimationFrame(step)}else{finish()}
+    }
+    requestAnimationFrame(step);
+  }
+  function finish(){
+    spinning=false; winnerIdx=indexAtPointer();
+    var res=$("result"); res.innerHTML="";
+    var s=document.createElement("small");s.textContent="Gewählt wurde";
+    var b=document.createElement("strong");b.textContent=names[winnerIdx];
+    res.appendChild(s);res.appendChild(b);
+    $("spinBtn").disabled=false;$("spinBtn").textContent="Nochmal drehen";
+    $("removeBtn").disabled=names.length<3;$("backBtn").disabled=false;
+    if(navigator.vibrate){try{navigator.vibrate(60)}catch(e){}}
+  }
+  $("spinBtn").onclick=spin;
+
+  $("removeBtn").onclick=function(){
+    if(winnerIdx<0||names.length<3)return;
+    names.splice(winnerIdx,1);persist();winnerIdx=-1;
+    $("result").innerHTML="<small>Gewinner entfernt. Dreh nochmal.</small>";
+    $("removeBtn").disabled=true;draw();
+  };
+  goBtn.onclick=function(){
+    if(names.length<2)return;
+    rot=Math.random()*2*Math.PI;winnerIdx=-1;
+    $("result").innerHTML="<small>Tippe auf Drehen.</small>";
+    $("spinBtn").textContent="Drehen";$("spinBtn").disabled=false;$("removeBtn").disabled=true;
+    show("wheel");draw();
+  };
+  $("backBtn").onclick=function(){if(!spinning){renderList();show("setup")}};
+  window.addEventListener("resize",function(){if($("wheelView").style.display==="block")draw()});
+
+  renderList();show("setup");
+})();
+</script>
+<script>
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
+</script>
+</body>
+</html>
