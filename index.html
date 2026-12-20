@@ -32,43 +32,63 @@ html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
 main{height:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:column}
+.settings{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;font-weight:700;font-size:1.05rem}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:46px;height:46px;font:inherit;font-size:1.5rem;font-weight:700;line-height:1;border:2px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer;padding:0}
+.stepper button:focus-visible{outline:3px solid #1d4e89;outline-offset:2px}
+.stepper output{min-width:2.2rem;text-align:center;font-size:1.4rem;font-weight:800}
 .pad{position:relative;flex:1;border:2px dashed var(--line);border-radius:24px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--surface)}
 .hint{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;padding:36px 28px;pointer-events:none;gap:8px}
 .hint b{font-size:4rem;font-weight:800;line-height:1}
 .hint strong{font-size:1.6rem;font-weight:800;line-height:1.2}
 .hint span{color:var(--muted);line-height:1.4;font-size:1.05rem}
+.ver{position:absolute;right:12px;bottom:8px;font-size:.75rem;color:var(--muted);pointer-events:none}
 .dot{position:absolute;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;border:5px solid #fff;box-shadow:0 0 0 3px rgba(20,33,61,.25);transition:transform .35s,opacity .35s;pointer-events:none;z-index:1}
 .counting .dot{animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(1.12)}}
 .dot.lose{opacity:0;transform:scale(.4)}
-.dot.win{transform:scale(1.8)}
+.dot.win{transform:scale(1.6)}
 @media (prefers-reduced-motion:reduce){.counting .dot{animation:none}}
 .haptic{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
 </style>
 </head>
 <body>
 <main>
+  <div class="settings">
+    <span id="wLabel">Anzahl Gewinner</span>
+    <div class="stepper" role="group" aria-labelledby="wLabel">
+      <button id="wMinus" type="button" aria-label="Einen Gewinner weniger">−</button>
+      <output id="wVal" aria-live="polite">1</output>
+      <button id="wPlus" type="button" aria-label="Einen Gewinner mehr">+</button>
+    </div>
+  </div>
   <div class="pad" id="pad" role="application" aria-label="Fläche für die aufgelegten Finger">
     <div class="hint" id="padHint" aria-live="polite"></div>
+    <div class="ver">Version 9</div>
   </div>
   <label class="haptic" id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 </main>
 <script>
 (function(){
   var COLORS=["#1d4e89","#f2b705","#e4572e","#17a398","#7a4eab","#6baa3c","#d6336c","#3b8ed0"];
-  var COUNT=3;
+  var COUNT=3, MAXW=20;
   var pad=document.getElementById("pad"), hint=document.getElementById("padHint"), hap=document.getElementById("hap");
-  var fingers={}, phase="wait", tmr=null, tick=null, colorN=0, winnerId=null;
+  var wVal=document.getElementById("wVal"), wMinus=document.getElementById("wMinus"), wPlus=document.getElementById("wPlus");
+  var fingers={}, phase="wait", tmr=null, tick=null, colorN=0, winners={}, W=1;
+
+  try{var v=parseInt(localStorage.getItem("chooser-winners"),10);if(v>=1&&v<=MAXW)W=v}catch(e){}
+  wVal.textContent=W;
 
   function setHint(big,small,isNum){
     hint.innerHTML="";
     var a=document.createElement(isNum?"b":"strong");a.textContent=big;hint.appendChild(a);
     if(small){var b=document.createElement("span");b.textContent=small;hint.appendChild(b)}
   }
+  function winText(){return W===1?"Es wird 1 Gewinner ausgelost.":"Es werden "+W+" Gewinner ausgelost."}
   function idleHint(){
     var n=Object.keys(fingers).length;
-    if(n===0)setHint("Alle legen einen Finger auf den Bildschirm","Finger liegen lassen. Wer ausgewählt wird, entscheidet der Zufall.");
-    else setHint("Noch mindestens ein Finger","Es müssen mindestens 2 Personen mitmachen.");
+    if(n===0)setHint("Alle legen einen Finger auf den Bildschirm","Finger liegen lassen. "+winText());
+    else setHint("Noch mindestens "+(W+1-n)+" Finger","Für "+W+(W===1?" Gewinner":" Gewinner")+" braucht es mindestens "+(W+1)+" Personen.");
   }
   function haptic(){
     if(navigator.vibrate){try{navigator.vibrate([120,70,120,70,300])}catch(e){}}
@@ -78,25 +98,27 @@ main{height:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:
   function resetFingers(){
     clearTimers();
     Object.keys(fingers).forEach(function(k){fingers[k].el.remove()});
-    fingers={};phase="wait";winnerId=null;pad.classList.remove("counting");idleHint();
+    fingers={};phase="wait";winners={};pad.classList.remove("counting");idleHint();
   }
   function schedule(){
     clearTimers();
     var n=Object.keys(fingers).length;
-    if(n<2){phase="wait";pad.classList.remove("counting");idleHint();return}
+    if(n<W+1||n<2){phase="wait";pad.classList.remove("counting");idleHint();return}
     phase="count";pad.classList.add("counting");
-    var left=COUNT, sub=n+" Finger. Alle bleiben liegen.";
+    var left=COUNT, sub=n+" Finger, "+W+(W===1?" Gewinner":" Gewinner")+". Alle bleiben liegen.";
     setHint(String(left),sub,true);
     tick=setInterval(function(){left--;if(left>0)setHint(String(left),sub,true)},1000);
     tmr=setTimeout(pick,COUNT*1000);
   }
   function pick(){
     clearTimers();
-    var ids=Object.keys(fingers);if(ids.length<1)return;
-    var id=ids[Math.floor(Math.random()*ids.length)];
-    phase="done";winnerId=id;pad.classList.remove("counting");
-    ids.forEach(function(k){fingers[k].el.classList.add(k===id?"win":"lose")});
-    setHint("Du bist dran!","Zum Neustart alle Finger heben und neu auflegen.");
+    var ids=Object.keys(fingers), w=Math.min(W,ids.length-1);
+    if(w<1)return;
+    for(var i=ids.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=ids[i];ids[i]=ids[j];ids[j]=t}
+    winners={};ids.slice(0,w).forEach(function(k){winners[k]=true});
+    phase="done";pad.classList.remove("counting");
+    Object.keys(fingers).forEach(function(k){fingers[k].el.classList.add(winners[k]?"win":"lose")});
+    setHint(w===1?"Du bist dran!":"Ihr seid dran!","Zum Neustart alle Finger heben und neu auflegen.");
     haptic();
   }
   function pos(t){var r=pad.getBoundingClientRect();return{x:t.clientX-r.left,y:t.clientY-r.top}}
@@ -128,11 +150,18 @@ main{height:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:
     for(var i=0;i<e.changedTouches.length;i++){
       var id=String(e.changedTouches[i].identifier),f=fingers[id];
       if(!f)continue;
-      if(phase==="done"){if(id!==winnerId){f.el.remove();delete fingers[id]}}
+      if(phase==="done"){if(!winners[id]){f.el.remove();delete fingers[id]}}
       else{f.el.remove();delete fingers[id]}
     }
     if(phase!=="done")schedule();
   }
+  function setW(v){
+    W=Math.max(1,Math.min(MAXW,v));wVal.textContent=W;
+    try{localStorage.setItem("chooser-winners",String(W))}catch(e){}
+    if(phase!=="done")schedule();
+  }
+  wMinus.onclick=function(){setW(W-1)};
+  wPlus.onclick=function(){setW(W+1)};
   pad.addEventListener("touchstart",onStart,{passive:false});
   pad.addEventListener("touchmove",onMove,{passive:false});
   pad.addEventListener("touchend",onEnd,{passive:false});
@@ -142,7 +171,13 @@ main{height:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:
 })();
 </script>
 <script>
-if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
+if("serviceWorker" in navigator){
+  var hadController=!!navigator.serviceWorker.controller, reloaded=false;
+  navigator.serviceWorker.addEventListener("controllerchange",function(){
+    if(!hadController||reloaded)return;reloaded=true;location.reload();
+  });
+  window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
+}
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const CACHE = "chooser-v8";
+const CACHE = "chooser-v9";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -13,12 +13,18 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Mit Internet immer die neueste Version laden, ohne Internet aus dem Zwischenspeicher.
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => {
-      if (hit) return hit;
-      return fetch(e.request).catch(() => caches.match("./index.html"));
-    })
+    fetch(e.request, { cache: "no-cache" })
+      .then((res) => {
+        if (res.ok && new URL(e.request.url).origin === self.location.origin) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match("./index.html")))
   );
 });
