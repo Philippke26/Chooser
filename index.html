@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Finger-Auswahl</title>
+<title>Chooser</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Finger-Auswahl">
+<meta name="apple-mobile-web-app-title" content="Chooser">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#eef3f8">
 <link rel="manifest" href="manifest.webmanifest">
@@ -34,105 +34,102 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 main{height:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:column}
 .pad{position:relative;flex:1;border:2px dashed var(--line);border-radius:24px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:var(--surface)}
 .hint{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;padding:36px 28px;pointer-events:none;gap:8px}
-.hint b{font-size:4rem;font-weight:800;line-height:1}
 .hint strong{font-size:1.6rem;font-weight:800;line-height:1.2}
 .hint span{color:var(--muted);line-height:1.4;font-size:1.05rem}
 .dot{position:absolute;width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:50%;border:5px solid #fff;box-shadow:0 0 0 3px rgba(20,33,61,.25);transition:transform .35s,opacity .35s;pointer-events:none;z-index:1}
-.counting .dot{animation:pulse 1s ease-in-out infinite}
-@keyframes pulse{50%{transform:scale(1.12)}}
 .dot.lose{opacity:0;transform:scale(.4)}
 .dot.win{transform:scale(1.8)}
+.hint b{font-size:4rem;font-weight:800;line-height:1}
+.counting .dot{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.12)}}
 @media (prefers-reduced-motion:reduce){.counting .dot{animation:none}}
+.bar{display:flex;gap:8px;margin-top:10px}
+.btn{flex:1;font:inherit;font-weight:700;font-size:1.05rem;border:0;border-radius:12px;padding:16px;cursor:pointer}
+.btn:focus-visible{outline:3px solid #1d4e89;outline-offset:2px}
+.btn.primary{background:#e4572e;color:#fff}
+.btn.primary:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.haptic{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
 </style>
 </head>
 <body>
 <main>
-  <div class="pad" id="pad" role="application" aria-label="Alle legen einen Finger auf den Bildschirm">
+  <div class="pad" id="pad" role="application" aria-label="Fläche zum Eintragen der Personen">
     <div class="hint" id="padHint" aria-live="polite"></div>
   </div>
+  <div class="bar">
+    <button class="btn ghost" id="clearBtn" type="button">Zurücksetzen</button>
+  </div>
+  <label class="haptic" id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 </main>
 <script>
 (function(){
   var COLORS=["#1d4e89","#f2b705","#e4572e","#17a398","#7a4eab","#6baa3c","#d6336c","#3b8ed0"];
-  var COUNT=3;
   var pad=document.getElementById("pad"), hint=document.getElementById("padHint");
-  var fingers={}, phase="wait", tmr=null, tick=null, colorN=0, winnerId=null;
+  var clearBtn=document.getElementById("clearBtn"), hap=document.getElementById("hap");
+  var taps=[], done=false, colorN=0, COUNT=3, tmr=null, tick=null;
 
   function setHint(big,small,isNum){
     hint.innerHTML="";
     var a=document.createElement(isNum?"b":"strong");a.textContent=big;hint.appendChild(a);
     if(small){var b=document.createElement("span");b.textContent=small;hint.appendChild(b)}
   }
-  function idleHint(){
-    var n=Object.keys(fingers).length;
-    if(n===0)setHint("Alle legen einen Finger auf den Bildschirm","Wer ausgewählt wird, entscheidet der Zufall.");
-    else setHint("Noch mindestens ein Finger","Es müssen mindestens 2 Personen mitmachen.");
+  function hintNow(){
+    var n=taps.length;
+    if(done)setHint("Du bist dran!","Zum Neustart auf Zurücksetzen tippen.");
+    else if(n===0)setHint("Alle tippen nacheinander einmal auf den Bildschirm","Jeder Tipp setzt einen Punkt, der liegen bleibt. Ein Tipp auf einen Punkt entfernt ihn wieder.");
+    else if(n===1)setHint("1 Person","Es müssen mindestens 2 Personen mitmachen.");
+    else setHint(n+" Personen","Der Countdown läuft.");
   }
   function clearTimers(){clearTimeout(tmr);clearInterval(tick);tmr=null;tick=null}
-  function resetFingers(){
-    clearTimers();
-    Object.keys(fingers).forEach(function(k){fingers[k].el.remove()});
-    fingers={};phase="wait";winnerId=null;pad.classList.remove("counting");idleHint();
-  }
   function schedule(){
     clearTimers();
-    var n=Object.keys(fingers).length;
-    if(n<2){phase="wait";pad.classList.remove("counting");idleHint();return}
-    phase="count";pad.classList.add("counting");
-    var left=COUNT, sub=n+" Finger. Alle bleiben liegen.";
+    var n=taps.length;
+    if(done||n<2){pad.classList.remove("counting");hintNow();return}
+    pad.classList.add("counting");
+    var left=COUNT, sub=n+" Personen. Kommt jemand dazu oder geht, startet der Countdown neu.";
     setHint(String(left),sub,true);
     tick=setInterval(function(){left--;if(left>0)setHint(String(left),sub,true)},1000);
     tmr=setTimeout(pick,COUNT*1000);
   }
+  function haptic(){
+    if(navigator.vibrate){try{navigator.vibrate([120,70,120,70,300])}catch(e){}}
+    try{if(hap)hap.click()}catch(e){}
+  }
+  function add(cx,cy){
+    if(done)return;
+    var r=pad.getBoundingClientRect(), x=cx-r.left, y=cy-r.top;
+    for(var i=0;i<taps.length;i++){
+      var dx=parseFloat(taps[i].style.left)-x, dy=parseFloat(taps[i].style.top)-y;
+      if(Math.sqrt(dx*dx+dy*dy)<50){taps[i].remove();taps.splice(i,1);schedule();return}
+    }
+    var el=document.createElement("div");el.className="dot";
+    el.style.background=COLORS[colorN++%COLORS.length];
+    el.style.left=x+"px";el.style.top=y+"px";
+    pad.appendChild(el);taps.push(el);schedule();
+  }
   function pick(){
     clearTimers();
-    var ids=Object.keys(fingers);if(ids.length<1)return;
-    var id=ids[Math.floor(Math.random()*ids.length)];
-    phase="done";winnerId=id;pad.classList.remove("counting");
-    ids.forEach(function(k){fingers[k].el.classList.add(k===id?"win":"lose")});
-    setHint("Du bist dran!","Zum Neustart alle Finger heben und neu auflegen.");
-    if(navigator.vibrate){try{navigator.vibrate([80,60,80])}catch(e){}}
+    if(done||taps.length<2)return;
+    pad.classList.remove("counting");
+    var w=Math.floor(Math.random()*taps.length);
+    taps.forEach(function(el,i){el.classList.add(i===w?"win":"lose")});
+    done=true;hintNow();haptic();
   }
-  function pos(t){var r=pad.getBoundingClientRect();return{x:t.clientX-r.left,y:t.clientY-r.top}}
-  function onStart(e){
+  function reset(){
+    taps.forEach(function(el){el.remove()});
+    clearTimers();taps=[];done=false;pad.classList.remove("counting");hintNow();
+  }
+  pad.addEventListener("touchstart",function(e){
     e.preventDefault();
-    if(phase==="done"){
-      if(e.touches.length===e.changedTouches.length){resetFingers()}else{return}
-    }
-    for(var i=0;i<e.changedTouches.length;i++){
-      var t=e.changedTouches[i];
-      if(fingers[t.identifier])continue;
-      var el=document.createElement("div");el.className="dot";
-      el.style.background=COLORS[colorN++%COLORS.length];
-      var p=pos(t);el.style.left=p.x+"px";el.style.top=p.y+"px";
-      pad.appendChild(el);fingers[t.identifier]={el:el};
-    }
-    schedule();
-  }
-  function onMove(e){
-    e.preventDefault();
-    for(var i=0;i<e.changedTouches.length;i++){
-      var t=e.changedTouches[i],f=fingers[t.identifier];
-      if(!f||phase==="done")continue;
-      var p=pos(t);f.el.style.left=p.x+"px";f.el.style.top=p.y+"px";
-    }
-  }
-  function onEnd(e){
-    e.preventDefault();
-    for(var i=0;i<e.changedTouches.length;i++){
-      var id=String(e.changedTouches[i].identifier),f=fingers[id];
-      if(!f)continue;
-      if(phase==="done"){if(id!==winnerId){f.el.remove();delete fingers[id]}}
-      else{f.el.remove();delete fingers[id]}
-    }
-    if(phase!=="done")schedule();
-  }
-  pad.addEventListener("touchstart",onStart,{passive:false});
-  pad.addEventListener("touchmove",onMove,{passive:false});
-  pad.addEventListener("touchend",onEnd,{passive:false});
-  pad.addEventListener("touchcancel",onEnd,{passive:false});
+    for(var k=0;k<e.changedTouches.length;k++)add(e.changedTouches[k].clientX,e.changedTouches[k].clientY);
+  },{passive:false});
+  pad.addEventListener("touchmove",function(e){e.preventDefault()},{passive:false});
+  pad.addEventListener("touchend",function(e){e.preventDefault()},{passive:false});
+  pad.addEventListener("mousedown",function(e){add(e.clientX,e.clientY)});
   pad.addEventListener("contextmenu",function(e){e.preventDefault()});
-  idleHint();
+  clearBtn.onclick=reset;
+  hintNow();
 })();
 </script>
 <script>

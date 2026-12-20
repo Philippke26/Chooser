@@ -1,7 +1,7 @@
 {
-  "name": "Finger-Auswahl",
-  "short_name": "Finger-Auswahl",
-  "description": "Alle legen einen Finger auf den Bildschirm, eine Person wird zufällig ausgewählt.",
+  "name": "Chooser",
+  "short_name": "Chooser",
+  "description": "Alle tippen nacheinander auf den Bildschirm, eine Person wird zufällig ausgewählt.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
